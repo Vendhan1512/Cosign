@@ -17,6 +17,8 @@ export function CountUp({ to, decimals = 0, suffix = "" }: { to: number; decimal
 }
 
 const PROOFS: { label: string; detail: string; hash: string; net: "mainnet" | "testnet" }[] = [
+  { label: "Take-profit fired by the keeper, no human", detail: "TWAP +1.06% over cost → permissionless stopOut() · 0.2 WHSK → 0.016023 USDT, realized +0.76% · no committee needed", hash: "0x3a8ee274c1c38c3a8fbcac0ddcaa984f5e5885a5695c8957d18cd757ac54e9b5", net: "mainnet" },
+  { label: "Decision anchor #2", detail: "decisions 705–973 in one Merkle root (the keeper's exit included)", hash: "0x6a478f54dceeef24d3bc86cb112a36bebe979b18a51c5b456bd4dd78b611cfa8", net: "mainnet" },
   { label: "Owner creates the 2-of-2 vault", detail: "createVault from the owner's wallet", hash: "0x50e4f0c427e15efe34ffab430705d186f50b5301354dfebecec97b846d560100", net: "mainnet" },
   { label: "Decision anchor #0", detail: "475 decisions in one Merkle root · verify decision → 3/3", hash: "0x9ad3ce936fadc559d92351ff835e35f74e8696b835ba1b72ead827771f21dea7", net: "mainnet" },
   { label: "Keeper records the high-water mark", detail: "checkBreaker, sent by the agent", hash: "0x896f69019e99cb4f0fa13a7fe7b846f0ad52adcf1d16a172f13b1902ba43879e", net: "mainnet" },

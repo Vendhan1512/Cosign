@@ -37,6 +37,8 @@ Most AI trading agents run on a single hot key. Three things can go wrong:
 | Owner's 2-of-2 vault | `0x5c13500A4aD4277a13C7d774a78Cfd267A202030` (15/15 attacks blocked on mainnet) |
 | Autonomous exits armed from chat (stop-loss 0.5%, take-profit 0.5%; keeper fires `stopOut()` by itself) | [`0x1e9dd75b…b597`](https://hsk.blockscout.com/tx/0x1e9dd75b4b6d6edce43b7b33181e3347e3ba07aff0eecdfd56e7bce97e2eb597) |
 | Chat rule enforced on-chain (`tighten()`, daily loss 1.0 → 0.5 USDT) | [`0x39007191…88b1`](https://hsk.blockscout.com/tx/0x390071919bf2531efa5853266648ad24f847d0902cc0747efb7a3796d1a288b1) |
+| **Take-profit fired by the keeper by itself** (permissionless `stopOut()`, TWAP +1.06% over cost; 0.2 WHSK → 0.016023 USDT, +0.76%) | [`0x3a8ee274…e9b5`](https://hsk.blockscout.com/tx/0x3a8ee274c1c38c3a8fbcac0ddcaa984f5e5885a5695c8957d18cd757ac54e9b5) |
+| Decision anchor #2 (decisions 705–973, keeper exit included) | [`0x6a478f54…cfa8`](https://hsk.blockscout.com/tx/0x6a478f54dceeef24d3bc86cb112a36bebe979b18a51c5b456bd4dd78b611cfa8) |
 | First countersigned trade (2-of-2, `verify trade` → 14/14) | [`0x6e02064a…4584`](https://hsk.blockscout.com/tx/0x6e02064a32009d8636bd60c002d9c7ee0fe4b4b88235cda6b7b8c8b769d74584): 38 WHSK → 3.0188 USDT |
 | Decision anchor #0 (475 decisions, one Merkle root) | `0x9ad3ce936fadc559d92351ff835e35f74e8696b835ba1b72ead827771f21dea7` · `pnpm verify decision 474` → VERIFIED 3/3 |
 | Keeper `checkBreaker` (high-water mark) | `0x896f69019e99cb4f0fa13a7fe7b846f0ad52adcf1d16a172f13b1902ba43879e` |
@@ -50,6 +52,6 @@ Most AI trading agents run on a single hot key. Three things can go wrong:
 
 ## Limits
 - Unaudited, with deliberately tiny sizes.
-- No funded v2.2 vault on mainnet yet: v2.2 is deployed and verified, a v2.2 vault with signed targets runs on testnet, and the funded mainnet vault (and its first autonomous rebalances) comes in the final round. The mainnet trade so far was owner-requested.
+- No funded v2.2 vault on mainnet yet: v2.2 is deployed and verified, a v2.2 vault with signed targets runs on testnet, and the funded mainnet vault (and its first autonomous rebalances) comes in the final round. The countersigned mainnet trade so far was owner-requested; the keeper's take-profit above fired by itself.
 - In this deployment, the committee keys run on one host. In production they would sit in HSMs or with independent operators.
 - No HSP integration.
