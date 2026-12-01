@@ -10,7 +10,7 @@ import type { Config } from "@/lib/types";
 
 const WHO_ICON: Record<Who, typeof KeyRound> = { "agent key": KeyRound, "guardian key": ScanSearch, stranger: UserX };
 const WHO_COL: Record<Who, string> = { "agent key": "#ef6f5e", "guardian key": "#a78bfa", stranger: "#6cb4ff" };
-const revert = (r: AttackResult) => `${r.name ?? "reverted"}${r.args?.length ? `(${r.args.join(", ")})` : ""}`;
+const revert = (r: AttackResult) => r.na ?? `${r.name ?? "reverted"}${r.args?.length ? `(${r.args.join(", ")})` : ""}`;
 
 type Shot = { key: number; r: AttackResult };
 
@@ -130,7 +130,7 @@ export function BreakItArena({ config }: { config?: Config | null }) {
     }, 800);
     setTimeout(fireNext, 620);
   }, []);
-  const enqueue = (r: AttackResult) => { queue.current.push(r); if (!firing.current) fireNext(); };
+  const enqueue = (r: AttackResult) => { if (r.na) { setResults((s) => ({ ...s, [r.id]: r })); return; } queue.current.push(r); if (!firing.current) fireNext(); };
 
   const run = async () => {
     if (!/^0x[0-9a-fA-F]{40}$/.test(vault)) return setError("Enter a v2 vault address.");
@@ -155,6 +155,7 @@ export function BreakItArena({ config }: { config?: Config | null }) {
 
   const done = Object.values(results);
   const blocked = done.filter((r) => r.blocked).length;
+  const counted = ATTACKS.length - done.filter((r) => r.na).length; // v2.2-only rows on an older vault are shown, not counted
   const explorer = EXPLORERS[net];
   const focused = focus !== null ? results[focus] : null;
 
@@ -162,11 +163,11 @@ export function BreakItArena({ config }: { config?: Config | null }) {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <div>
         <div className="paper-stage grain relative aspect-[15/8] w-full">
-          <Stage shots={shots} hits={hits} blocked={blocked} total={ATTACKS.length} onShotDone={(k) => setShots((s) => s.filter((x) => x.key !== k))} />
+          <Stage shots={shots} hits={hits} blocked={blocked} total={counted} onShotDone={(k) => setShots((s) => s.filter((x) => x.key !== k))} />
           <AnimatePresence>
             {!running && done.length === ATTACKS.length && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="absolute bottom-4 left-4 rounded-xl bg-paper-ink/90 px-3 py-2 font-mono text-[12px] text-paper">
-                {blocked === ATTACKS.length ? "every attack blocked by the contract itself" : `${ATTACKS.length - blocked} attack(s) not blocked`}
+                {blocked === counted ? `${blocked}/${counted} blocked by the contract itself` : `${counted - blocked} attack(s) not blocked`}
               </motion.div>
             )}
           </AnimatePresence>
@@ -174,7 +175,7 @@ export function BreakItArena({ config }: { config?: Config | null }) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="lg" onClick={run} disabled={running}>
             {running ? <Loader2 className="size-4 animate-spin" /> : done.length ? <RotateCw className="size-4" /> : <Swords className="size-4" />}
-            {running ? "Attacking the live vault…" : done.length ? "Run all 15 again" : "Run all 15 attacks"}
+            {running ? "Attacking the live vault…" : done.length ? `Run all ${ATTACKS.length} again` : `Run all ${ATTACKS.length} attacks`}
           </Button>
           <select value={net} onChange={(e) => { const n = Number(e.target.value); setNet(n); if (n === 133) setVault(DEMO_TESTNET_VAULT); else if (target) setVault(target); }} className="h-12 rounded-2xl border border-line bg-panel px-3 text-sm text-fog">
             <option value={177}>HSK Mainnet</option>
@@ -225,8 +226,8 @@ export function BreakItArena({ config }: { config?: Config | null }) {
                 <AnimatePresence mode="popLayout">
                   {r ? (
                     <motion.span key="r" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 500, damping: 18 }}
-                      className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ring-1", r.blocked ? "bg-mint/12 text-mint ring-mint/30" : "bg-coral/12 text-coral ring-coral/30")}>
-                      <ShieldCheck className="size-3" /> {r.blocked ? "BLOCKED" : "ALLOWED"}
+                      className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ring-1", r.na ? "bg-panel-2 text-dim ring-line" : r.blocked ? "bg-mint/12 text-mint ring-mint/30" : "bg-coral/12 text-coral ring-coral/30")}>
+                      <ShieldCheck className="size-3" /> {r.na ? (r.since ? "v2.2 ONLY" : "N/A NOW") : r.blocked ? "BLOCKED" : "ALLOWED"}
                     </motion.span>
                   ) : (
                     <span key="p" className="font-mono text-[11px] text-dim">{running ? "…" : "ready"}</span>

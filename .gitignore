@@ -30,3 +30,10 @@ agent/data/
 *.db-shm
 *.log
 *.tsbuildinfo
+
+# video build products (renders, narration takes, screenshots)
+video/out/
+video/audio/
+video/assets/shots/
+video/preview.log
+out/

@@ -3,11 +3,12 @@ import type { Address } from "viem";
 // Attack catalogue and shared types. No viem here, so the page loads it without the chain library.
 export const RPCS: Record<number, string> = { 177: "https://mainnet.hsk.xyz", 133: "https://testnet.hsk.xyz" };
 export const EXPLORERS: Record<number, string> = { 177: "https://hsk.blockscout.com", 133: "https://testnet-explorer.hskchain.net" };
-export const DEMO_TESTNET_VAULT = "0xC425Bd94c290F5968CA2a2F10B8092c6152F03A1";
+export const DEMO_TESTNET_VAULT = "0x6Cc7232846F6A85d596d2406D95b1b1325Da7F76"; // v2.2, 2-of-2, owner-signed targets
 
 export type Who = "agent key" | "guardian key" | "stranger";
-export interface AttackSpec { id: number; title: string; who: Who; expect: string; blurb: string }
-export interface AttackResult extends AttackSpec { reverted: boolean; name?: string; args?: string[]; blocked: boolean }
+export interface AttackSpec { id: number; title: string; who: Who; expect: string; blurb: string; since?: "2.2" }
+/** `na` = this attack targets a v2.2 feature the vault does not have (shown, never counted). */
+export interface AttackResult extends AttackSpec { reverted: boolean; name?: string; args?: string[]; blocked: boolean; na?: string }
 
 /** The catalogue, in the order it runs. `blurb` explains the attack to a non-developer. */
 export const ATTACKS: AttackSpec[] = [
@@ -26,6 +27,9 @@ export const ATTACKS: AttackSpec[] = [
   { id: 12, title: "Agent takes ownership", who: "agent key", expect: "NotOwner", blurb: "The AI tries to become the vault's owner." },
   { id: 13, title: "Guardian resets the breaker", who: "guardian key", expect: "NotOwner", blurb: "A committee member switches the safety breaker back on." },
   { id: 14, title: "Fake stop-loss to dump inventory", who: "stranger", expect: "NotEnoughTracked|StopNotTriggered", blurb: "A stranger fires the stop-loss when prices haven't fallen." },
+  { id: 15, title: "Dust stop-out to fake a trigger", who: "stranger", expect: "NotEnoughTracked|StopNotTriggered", blurb: "A stranger sells 1 wei so rounding makes a flat position look stopped. Our own arena found this in v2; fixed in v2.1+.", since: "2.2" },
+  { id: 16, title: "Agent raises its own target weight", who: "agent key", expect: "NotTighter", blurb: "The AI tries to allow itself more of an asset than the owner signed.", since: "2.2" },
+  { id: 17, title: "Agent rewrites the target weights", who: "agent key", expect: "NotOwner", blurb: "The AI replaces the owner's allocation with its own.", since: "2.2" },
 ];
 
 

@@ -40,6 +40,8 @@ export interface Portfolio {
   today: { volumeUsdt: number; realizedPnlUsdt: number };
   mandate: Mandate;
   committee?: { guardians: string[]; threshold: number };
+  /** v2.2: owner-signed target weights vs actual TWAP weights (null before setTargets) */
+  allocation?: { navUsdt: number; driftPct: number; cashPct: number; assets: { asset: string; valueUsdt: number; weightPct: number; targetPct: number }[] } | null;
   positions: Position[];
 }
 

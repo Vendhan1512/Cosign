@@ -96,6 +96,19 @@ export const countersignVaultAbi = [
   },
   {
     "type": "function",
+    "name": "TIER_ALLOCATE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "TIER_ARB",
     "inputs": [],
     "outputs": [
@@ -175,6 +188,24 @@ export const countersignVaultAbi = [
         "name": "",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "allocation",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "navTotal",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "values",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
       }
     ],
     "stateMutability": "view"
@@ -318,24 +349,6 @@ export const countersignVaultAbi = [
   },
   {
     "type": "function",
-    "name": "currentDay",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "volume",
-        "type": "uint128",
-        "internalType": "uint128"
-      },
-      {
-        "name": "pnl",
-        "type": "int128",
-        "internalType": "int128"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "dayStats",
     "inputs": [],
     "outputs": [
@@ -384,6 +397,19 @@ export const countersignVaultAbi = [
         "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "driftBps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -473,19 +499,6 @@ export const countersignVaultAbi = [
       }
     ],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "guardian",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -1181,6 +1194,24 @@ export const countersignVaultAbi = [
   },
   {
     "type": "function",
+    "name": "setTargets",
+    "inputs": [
+      {
+        "name": "newTargets",
+        "type": "uint16[]",
+        "internalType": "uint16[]"
+      },
+      {
+        "name": "drift",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "stopOut",
     "inputs": [
       {
@@ -1238,6 +1269,38 @@ export const countersignVaultAbi = [
         "name": "takeProfitTriggered",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "targetBps",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "targets",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "t",
+        "type": "uint16[]",
+        "internalType": "uint16[]"
       }
     ],
     "stateMutability": "view"
@@ -1345,6 +1408,19 @@ export const countersignVaultAbi = [
             "internalType": "uint16"
           }
         ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "tightenTargets",
+    "inputs": [
+      {
+        "name": "newTargets",
+        "type": "uint16[]",
+        "internalType": "uint16[]"
       }
     ],
     "outputs": [],
@@ -1744,6 +1820,37 @@ export const countersignVaultAbi = [
   },
   {
     "type": "event",
+    "name": "TargetsUpdated",
+    "inputs": [
+      {
+        "name": "targets",
+        "type": "uint16[]",
+        "indexed": false,
+        "internalType": "uint16[]"
+      },
+      {
+        "name": "driftBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "tightenOnly",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "TradeExecuted",
     "inputs": [
       {
@@ -2126,6 +2233,22 @@ export const countersignVaultAbi = [
     "type": "error",
     "name": "NotTighter",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "OffTarget",
+    "inputs": [
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "bound",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

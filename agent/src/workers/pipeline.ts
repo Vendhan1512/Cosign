@@ -17,8 +17,11 @@ import type { ChainOps, TxManager } from "../modules/transactions/tx-manager.js"
 import type { GuardianResponse, Proposal } from "../guardian/types.js";
 import type { Candidate } from "../modules/strategies/types.js";
 import { amountForPercent, finishOwnerRequest, takeOwnerRequest } from "../modules/owner/requests.js";
+import { DEFAULT_REBALANCE, planRebalance } from "../modules/strategies/rebalance.js";
 
 export type AgentMode = "shadow" | "live";
+
+let lastRebalanceNote = ""; // journal a HOLD only when the reason changes (keeps the journal readable)
 
 export interface PipelineCtx {
   net: NetworkConfig;
@@ -225,6 +228,26 @@ export async function runPipeline(ctx: PipelineCtx, health: MarketHealth): Promi
     if (r.g?.decision === "APPROVE") approved++;
     if (r.executed) (executed++, exits++);
     journal("exit", pos.asset, r.executed ? "EXECUTED" : (r.risk && r.risk.decision !== "APPROVE" ? r.risk.decision : (r.g?.decision ?? "WAIT")), `EXIT ${pos.asset} ${pos.exit.reason} (${pos.exit.detail}; uPnL ${pos.unrealizedPnlUsdt.toFixed(4)} USDT) — ${r.line}`, { position: { ...pos, qtyRaw: pos.qtyRaw.toString() }, proposal, guardian: r.g, risk: r.risk });
+  }
+
+  // 16b — v2.2 allocation (tier D): autonomously rebalance toward the OWNER's signed target weights.
+  //    Deterministic, mirrors the vault's rule; still needs both committee signatures. One trade per tick.
+  if (ctx.vault && vault.mode === "onchain" && vault.driftBps > 0 && !vault.paused) {
+    const spot = Object.fromEntries(health.assets.map((a) => [a.asset, a.dexSpot])) as Partial<Record<AssetSymbol, number>>;
+    const plan = planRebalance(vault, spot, { ...DEFAULT_REBALANCE, nowSec });
+    const o = plan.orders[0];
+    if (!o) {
+      if (lastRebalanceNote !== plan.note) journal("rebalance", null, "HOLD", `REBALANCE hold — ${plan.note}`, { weights: plan.weights, navUsdt: plan.navUsdt });
+      lastRebalanceNote = plan.note;
+    } else if (!ctx.inFlight.has(o.asset) && !onchainStops.has(o.asset)) {
+      lastRebalanceNote = "";
+      const proposal: Proposal = { proposalId: `alloc-${o.asset}-${o.side}-${now}`, vault: ctx.vault, tier: "D", asset: o.asset, side: o.side, amountIn: o.amountIn.toString(), prediction: null, predictionHash: null, strategist: null, candidateId: null };
+      const r = await countersignAndExecute(ctx, proposal, null);
+      if (r.g?.decision === "APPROVE") approved++;
+      if (r.executed) executed++;
+      const outcome = r.executed ? "EXECUTED" : r.unreachable ? "WAIT" : r.risk && r.risk.decision !== "APPROVE" ? r.risk.decision : (r.g?.decision ?? "WAIT");
+      journal("rebalance", o.asset, outcome, `REBALANCE ${o.side} ${o.asset} ${o.valueUsdt.toFixed(2)} USDT (${o.reason}) — ${r.line}`, { order: { ...o, amountIn: o.amountIn.toString() }, weights: plan.weights, navUsdt: plan.navUsdt, proposal, guardian: r.g, risk: r.risk, txStatus: r.txStatus });
+    }
   }
 
   const cycles = scanCycles(ctx.net, now);

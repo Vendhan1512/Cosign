@@ -7,5 +7,8 @@
     "typecheck": "pnpm -r typecheck",
     "ui": "pnpm --filter @countersign/ui dev",
     "ui:build": "pnpm --filter @countersign/ui build"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
   }
 }

@@ -34,6 +34,8 @@ export interface ChainOps {
   /** Circuit breaker: the agent may only restrict itself (the vault rejects anything looser). */
   pause(vault: Address): Promise<Hex>;
   tighten(vault: Address, mandate: import("../vault/state.js").Mandate): Promise<Hex>;
+  /** v2.2: lower target weights (never raise). */
+  tightenTargets(vault: Address, targetsBps: number[]): Promise<Hex>;
   /** v2 keeper actions — permissionless on the vault; the agent key only pays the gas. */
   stopOut(vault: Address, asset: Address, amountIn: bigint): Promise<Hex>;
   checkBreaker(vault: Address): Promise<Hex>;
@@ -300,6 +302,7 @@ export function viemChainOps(client: PublicClient, net: NetworkConfig, agentPk: 
     },
     pause: (vault) => wallet.writeContract({ address: vault, abi: countersignVaultAbi, functionName: "pause", type: "legacy" }),
     tighten: (vault, m) => wallet.writeContract({ address: vault, abi: countersignVaultAbi, functionName: "tighten", args: [m as never], type: "legacy" }),
+    tightenTargets: (vault, t) => wallet.writeContract({ address: vault, abi: countersignVaultAbi, functionName: "tightenTargets", args: [t as never], type: "legacy" }),
     async fillLogs(vault, tradeId) {
       const head = await client.getBlockNumber();
       const logs = await client.getContractEvents({ address: vault, abi: countersignVaultAbi, eventName: "TradeExecuted", args: { tradeId }, fromBlock: head > 5_000n ? head - 5_000n : 0n, toBlock: head });

@@ -9,7 +9,7 @@ import { evaluatePositions } from "../modules/positions/positions.js";
 import { computeMetrics } from "../modules/strategy-health/health.js";
 import type { GuardianClient } from "../modules/execution/guardian-client.js";
 import type { Proposal } from "../guardian/types.js";
-import { applyChanges, mandateToJson, type MandateChanges } from "./mandate.js";
+import { applyChanges, applyTargets, mandateToJson, type MandateChanges } from "./mandate.js";
 
 export interface CopilotCtx {
   net: NetworkConfig;
@@ -143,18 +143,26 @@ export async function whatIf(ctx: CopilotCtx, asset: AssetSymbol, side: "BUY" | 
 
 export async function proposeMandateChange(ctx: CopilotCtx, changes: MandateChanges) {
   const v = await vaultState(ctx);
-  const d = applyChanges(v.mandate, changes, v.quoteDecimals, v.positions.length);
+  const { targetsPct, ...rest } = changes;
+  const d = applyChanges(v.mandate, rest, v.quoteDecimals, v.positions.length);
+  const t = applyTargets(v.targetsBps, targetsPct);
+  if (targetsPct && v.driftBps === 0) t.notes.push("this vault has no target weights yet: the owner signs setTargets() once in the Owner Console");
+  const changed = d.changed || t.changed;
+  const tighterOnly = d.tighterOnly && t.lowerOnly;
+  const proposed: Record<string, unknown> = mandateToJson(d.proposed);
+  if (t.changed) proposed.targets = t.proposed;
+  const how = [d.changed ? "tighten()" : "", t.changed ? "tightenTargets()" : ""].filter(Boolean).join(" and ");
   return {
-    changed: d.changed,
-    tighterOnly: d.tighterOnly,
-    rows: d.rows,
-    notes: d.notes,
-    proposed: mandateToJson(d.proposed),
-    howToApply: !d.changed
+    changed,
+    tighterOnly,
+    rows: [...d.rows, ...t.rows],
+    notes: [...d.notes, ...t.notes],
+    proposed,
+    howToApply: !changed
       ? "nothing changes"
-      : d.tighterOnly
-        ? "stricter only: after the owner confirms, the agent applies it on-chain with tighten()"
-        : "loosens at least one limit: only the owner's wallet can sign setMandate()",
+      : tighterOnly
+        ? `stricter only: after the owner confirms, the agent applies it on-chain with ${how}, and its next rebalance follows it`
+        : "loosens at least one limit or raises a target: only the owner's wallet can sign it",
   };
 }
 
@@ -184,6 +192,15 @@ export function parseMandateChanges(text: string): MandateChanges | null {
   if (/\b(low risk|risk (?:to )?low|be (?:more )?careful|conservative|safer)\b/.test(t)) c.riskAppetite = "low";
   else if (/\b(medium risk|risk (?:to )?medium|moderate)\b/.test(t)) c.riskAppetite = "medium";
   else if (/\b(high risk|risk (?:to )?high|aggressive)\b/.test(t)) c.riskAppetite = "high";
+  // v2.2 target weights: "max 10% in hsk", "hsk max 10%", "target btc 40%", "set eth to 30%", "no hsk"
+  const tgt: NonNullable<MandateChanges["targetsPct"]> = {};
+  const A = "(hsk|whsk|eth|weth|ether|btc|wbtc|bitcoin)";
+  for (const m of t.matchAll(new RegExp(`(?:max(?:imum)?|at most|cap|limit|target|set)\\s*(?:of\\s*)?(\\d+(?:\\.\\d+)?)\\s*%\\s*(?:in|of|for|on)?\\s*${A}\\b`, "g")))
+    tgt[ASSET_WORDS[m[2]!] as "WHSK"] = Number(m[1]);
+  for (const m of t.matchAll(new RegExp(`\\b${A}\\s*(?:to|at|max|target|weight|=|:)?\\s*(\\d+(?:\\.\\d+)?)\\s*%`, "g")))
+    if (!/stop|profit|draw/.test(t.slice(Math.max(0, m.index! - 14), m.index!))) tgt[ASSET_WORDS[m[1]!] as "WHSK"] = Number(m[2]);
+  for (const m of t.matchAll(new RegExp(`\\b(?:no|zero|sell all(?: my)?|get out of)\\s+${A}\\b`, "g"))) tgt[ASSET_WORDS[m[1]!] as "WHSK"] = 0;
+  if (Object.keys(tgt).length) c.targetsPct = tgt;
   const only = /\bonly\s+(?:trade\s+)?([a-z ,&and]+)/.exec(t);
   const assetsIn = (s: string) => [...new Set(s.split(/[\s,&]+|and/).map((w) => ASSET_WORDS[w.trim()]).filter((x): x is AssetSymbol => !!x))];
   if (only) {
@@ -248,7 +265,7 @@ and the owner's on-chain mandate bounds it.
 
 Use the tools to answer with real data; never invent numbers. Keep answers short (2–5 sentences),
 concrete and numeric. When the user wants to change position size, trade frequency, risk appetite,
-target assets or the loss limit, call propose_mandate_change — it only PROPOSES; nothing is applied
+target assets, the loss limit or target weights ("max 10% in HSK"), call propose_mandate_change — it only PROPOSES; nothing is applied
 until the owner confirms in the dashboard. Say clearly whether the change is "tighter" (the agent
 can apply it after owner confirmation) or "looser" (only the owner's wallet can sign it).
 For "what if I traded X" questions call what_if — it runs the real Guardian in dry-run mode.
@@ -285,6 +302,10 @@ export async function llmReply(ctx: CopilotCtx, history: ChatMessage[], client =
         stopLossPct: z.number().optional().describe("permissionless stop-loss in % below average cost; 0 turns it off"),
         takeProfitPct: z.number().optional().describe("permissionless take-profit in % above average cost; 0 turns it off"),
         maxDrawdownPct: z.number().optional().describe("NAV drawdown breaker in %; 0 turns it off"),
+        targetsPct: z
+          .object({ WHSK: z.number().optional(), WETH: z.number().optional(), WBTC: z.number().optional() })
+          .optional()
+          .describe("target portfolio weights in % of vault value (the rest stays in USDT); e.g. 'max 10% in HSK' => { WHSK: 10 }. Lowering a target is something the agent may apply; raising one needs the owner's wallet. The agent's next rebalance trades toward the new targets."),
       }),
       run: async (ch) => card("diff", await proposeMandateChange(ctx, ch)),
     }),

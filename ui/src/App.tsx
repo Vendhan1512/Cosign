@@ -11,12 +11,14 @@ import { MissionControl } from "@/components/mission-control";
 import { Evidence } from "@/components/evidence";
 import { Verifier } from "@/components/verifier";
 import { TrackRecordSection } from "@/components/track-record";
+import { Allocation } from "@/components/allocation";
 import { Pill } from "@/components/ui/badge";
 import { ago, bps } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { id: "how", label: "How it works" },
+  { id: "allocation", label: "Autopilot" },
   { id: "break", label: "Break it" },
   { id: "markets", label: "Markets" },
   { id: "decisions", label: "Decisions" },
@@ -84,7 +86,7 @@ export default function App() {
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-5 sm:px-8">
           <a href="#" className="flex items-center gap-2.5">
             <Logo />
-            <span className="font-display text-[17px] font-bold tracking-tight">Dojang <span className="font-sans text-[13px] font-medium text-mint">도장</span></span>
+            <span className="font-display text-[17px] font-bold tracking-tight">Cosign</span>
           </a>
           <nav className="ml-4 hidden items-center gap-0.5 lg:flex">
             {NAV.map((n) => (
@@ -103,7 +105,7 @@ export default function App() {
               {d.staticMode ? `snapshot · ${live ? "live agent" : "shadow agent"}` : live ? "live trading" : "shadow mode"}
             </Pill>
             <Pill tone="info">HSK {d.config?.chainId ?? 177}</Pill>
-            <a href="https://github.com/Vendhan1512/Al-Trading-Automation" target="_blank" rel="noreferrer" aria-label="Source on GitHub" className="grid size-9 place-items-center rounded-xl border border-line text-mist hover:text-fog">
+            <a href="https://github.com/Vendhan1512/Cosign" target="_blank" rel="noreferrer" aria-label="Source on GitHub" className="grid size-9 place-items-center rounded-xl border border-line text-mist hover:text-fog">
               <Code2 className="size-4" />
             </a>
           </div>
@@ -122,7 +124,11 @@ export default function App() {
           <CountersignStage config={d.config} />
         </Section>
 
-        <Section id="break" eyebrow="Don’t trust us. Attack it." title="15 real attacks against the live vault." lede="Each one plays a stolen key, a rogue committee member or a stranger. They run as real calls against the contract on HashKey Chain, straight from your browser, and the vault answers with its own refusal.">
+        <Section id="allocation" eyebrow="It trades by itself, inside what you signed" title="Your target weights. Its autonomous rebalances." lede="You sign target weights once. The agent rebalances toward them on its own, with no profit claim needed, because the vault refuses any trade that moves away from your targets. Every rebalance still needs both committee signatures.">
+          <Allocation portfolio={d.portfolio} decisions={d.decisions} />
+        </Section>
+
+        <Section id="break" eyebrow="Don’t trust us. Attack it." title="18 real attacks against the live vault." lede="Each one plays a stolen key, a rogue committee member or a stranger. They run as real calls against the contract on HashKey Chain, straight from your browser, and the vault answers with its own refusal.">
           <BreakItArena config={d.config} />
         </Section>
 
@@ -153,7 +159,7 @@ export default function App() {
 
       <footer className="border-t border-line/60">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-8 text-[12.5px] text-dim sm:px-8">
-          <span>Dojang 도장 · HSK Chain Horizon Hackathon · Track 1 · unaudited prototype, tiny sizes</span>
+          <span>Cosign · HSK Chain Horizon Hackathon · Track 1 · unaudited prototype, tiny sizes</span>
           <span>{d.staticMode && d.config?.publishedAt ? `snapshot published ${ago(d.config.publishedAt)} · ` : ""}Vault Pour interaction inspired by Aakash Mehra’s Coffee Pour Menu</span>
         </div>
       </footer>

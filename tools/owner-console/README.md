@@ -5,11 +5,11 @@ A single-page tool for the **vault owner**. You can create your vault, deposit U
 ## Run
 From the repository root:
 ```bash
-python -m http.server 8080
+node tools/owner-console/serve.mjs
 ```
-Then open **http://localhost:8080/tools/owner-console/** in the browser that has your wallet.
+Then open **http://127.0.0.1:8080/tools/owner-console/** in the browser that has your wallet.
 
-The page reads the factory address from `contracts/deployments/<chainId>.json`, so serve it from the repo root.
+The server listens on 127.0.0.1 only and serves an allowlist: this page and `contracts/deployments/<chainId>.json` (where the page reads the factory address). Do not use `python -m http.server` at the repo root: it would serve `.env`.
 
 ## Steps
 1. Pick the network (testnet 133 or mainnet 177) and click **Connect wallet**. The page adds or switches the HSK network in your wallet.

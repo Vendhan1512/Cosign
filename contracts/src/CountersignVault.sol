@@ -24,6 +24,11 @@ import {FullMath} from "./libraries/FullMath.sol";
 ///     TIER_ARB (1, "A")         quote -> ... -> quote cycle; profit-or-revert
 ///     TIER_SPREAD (2, "B")      minOut must beat the committee's reference output by minEdgeBps
 ///     TIER_DIRECTIONAL (3, "C") AI prediction; requires a sworn prediction hash
+///     TIER_ALLOCATE (4, "D")    v2.2: rebalance toward the OWNER's signed target weights. A buy is
+///                               allowed only while the asset is underweight by more than the drift
+///                               band and may not overshoot its target; a sell only while overweight
+///                               and may not undershoot. No profit claim is needed, because the
+///                               trade can only move the portfolio toward what the owner signed.
 ///
 /// @dev Deployed once as an implementation and cloned per user (EIP-1167) by VaultFactory.
 contract CountersignVault {
@@ -41,7 +46,7 @@ contract CountersignVault {
         uint32 twapWindow; // seconds, TWAP used for floors, stops and NAV
         uint16 maxSlippageBps; // output floor = feeAdjustedTwapOut * (1 - maxSlippageBps)
         uint16 minEdgeBps; // tier-B minOut >= refAmountOut * (1 + minEdgeBps)
-        uint8 tiersMask; // bit0 = A (arb), bit1 = B (spread), bit2 = C (directional)
+        uint8 tiersMask; // bit0 = A (arb), bit1 = B (spread), bit2 = C (directional), bit3 = D (allocate)
         uint8 assetsMask; // bit i = assets[i] may be bought / routed through
         uint64 expiry; // agent authority ends at this timestamp
         uint128 minNetValueQuote; // entries need committee-signed expectedNetValue >= this
@@ -88,11 +93,12 @@ contract CountersignVault {
 
     // ------------------------------------------------------------- constants
 
-    string public constant VERSION = "2";
+    string public constant VERSION = "2.2";
     uint8 public constant TIER_EXIT = 0;
     uint8 public constant TIER_ARB = 1;
     uint8 public constant TIER_SPREAD = 2;
     uint8 public constant TIER_DIRECTIONAL = 3;
+    uint8 public constant TIER_ALLOCATE = 4;
 
     uint8 internal constant KIND_BUY = 1;
     uint8 internal constant KIND_SELL = 2;
@@ -151,6 +157,10 @@ contract CountersignVault {
     uint256 public highWaterMark; // NAV high-water mark (quote units, TWAP-valued)
     bool public breakerTripped;
 
+    // v2.2 allocation: owner-signed target weight per asset (bps of NAV; the rest is cash) + drift band
+    mapping(address => uint16) public targetBps;
+    uint16 public driftBps;
+
     uint64 public nextDecisionSeq;
     uint256 public anchorCount;
     mapping(uint256 => bytes32) public anchors;
@@ -184,6 +194,7 @@ contract CountersignVault {
         uint256 costPortion,
         int256 realizedPnl
     );
+    event TargetsUpdated(uint16[] targets, uint16 driftBps, address indexed by, bool tightenOnly);
     event BreakerTripped(uint256 nav, uint256 highWaterMark);
     event BreakerReset(uint256 nav);
     event HighWaterMark(uint256 nav);
@@ -235,6 +246,8 @@ contract CountersignVault {
     error BadDecisionRange();
     error StopNotTriggered(uint256 twapValue, uint256 costPortion);
     error DrawdownBreaker(uint256 nav, uint256 floor);
+    /// @dev allocation rule broken: `value` (before, or after the trade) vs the `bound` it must respect
+    error OffTarget(uint256 value, uint256 bound);
 
     // ------------------------------------------------------------- modifiers
 
@@ -317,13 +330,16 @@ contract CountersignVault {
         int256 realized;
         if (kind == KIND_BUY) {
             _checkEntry(m, p);
-            if (p.tier != TIER_SPREAD && p.tier != TIER_DIRECTIONAL) revert TierNotAllowed(p.tier);
+            if (p.tier != TIER_SPREAD && p.tier != TIER_DIRECTIONAL && p.tier != TIER_ALLOCATE) {
+                revert TierNotAllowed(p.tier);
+            }
             if (!_isAllowed(m.assetsMask, tOut)) revert AssetNotAllowed(tOut);
             if (block.timestamp < reentryBlockedUntil[tOut]) revert ReentryLocked(reentryBlockedUntil[tOut]);
             Position storage pos = positions[tOut];
             uint256 newCost = uint256(pos.cost) + p.amountIn;
             if (newCost > m.maxExposureQuote) revert ExposureExceeded(newCost, m.maxExposureQuote);
             _checkFloorAndEdge(m, p, tIn, tOut, firstFee);
+            if (p.tier == TIER_ALLOCATE) _checkAllocation(tOut, p.amountIn, true);
 
             amountOut = _swap(path, tIn, tOut, p.amountIn, p.minOut);
 
@@ -338,6 +354,9 @@ contract CountersignVault {
             Position storage pos = positions[tIn];
             if (p.amountIn > pos.qty) revert NotEnoughTracked(p.amountIn, pos.qty);
             _checkFloorAndEdge(m, p, tIn, tOut, firstFee);
+            if (p.tier == TIER_ALLOCATE) {
+                _checkAllocation(tIn, _twapQuote(tIn, q, firstFee, p.amountIn, m.twapWindow), false);
+            }
 
             amountOut = _swap(path, tIn, tOut, p.amountIn, p.minOut);
             realized = _bookSale(pos, p.amountIn, amountOut);
@@ -394,16 +413,14 @@ contract CountersignVault {
         uint24 fee = assetFee[asset];
         address q = quote;
 
-        uint256 twapValue = _twapQuote(asset, q, fee, amountIn, m.twapWindow);
-        uint256 costPortion = (uint256(pos.cost) * amountIn) / pos.qty;
-        uint8 kind;
-        if (m.stopLossBps != 0 && twapValue * 10_000 <= costPortion * (10_000 - uint256(m.stopLossBps))) {
-            kind = KIND_STOP;
-        } else if (m.takeProfitBps != 0 && twapValue * 10_000 >= costPortion * (10_000 + uint256(m.takeProfitBps))) {
-            kind = KIND_TAKE_PROFIT;
-        } else {
-            revert StopNotTriggered(twapValue, costPortion);
-        }
+        // The trigger is judged on the WHOLE tracked position, never on the slice being sold:
+        // valuing a dust slice rounds both sides toward zero, which let anyone fire a fake
+        // stop / take-profit on a flat position (found against the live v2 vault, fixed in 2.1).
+        uint256 qty = pos.qty;
+        (uint256 twapAll, uint256 costAll, uint8 kind) = _stopTrigger(asset, m);
+        if (kind == 0) revert StopNotTriggered(twapAll, costAll);
+        uint256 twapValue = (twapAll * amountIn) / qty;
+        uint256 costPortion = (costAll * amountIn) / qty;
         uint256 floor = _floor(twapValue, fee, m.maxSlippageBps);
         if (minOut < floor) minOut = floor; // the caller can ask for more, never for less
 
@@ -445,6 +462,36 @@ contract CountersignVault {
 
     function setMandate(Mandate calldata m) external onlyOwner {
         _setMandate(m, false);
+    }
+
+    /// @notice Owner sets target weights (bps of NAV, same order as `assets()`, sum <= 10000; the rest
+    ///         stays in the quote token) and the drift band that must be exceeded before a rebalance.
+    function setTargets(uint16[] calldata newTargets, uint16 drift) external onlyOwner {
+        uint256 n = _assets.length;
+        if (newTargets.length != n || drift == 0 || drift > 2_000) revert InvalidParams();
+        uint256 sum;
+        for (uint256 i; i < n; ++i) {
+            sum += newTargets[i];
+            targetBps[_assets[i]] = newTargets[i];
+        }
+        if (sum > 10_000) revert InvalidParams();
+        driftBps = drift;
+        _bumpPolicy(false);
+        emit TargetsUpdated(newTargets, drift, msg.sender, false);
+    }
+
+    /// @notice Lower target weights (never raise one). Owner, agent or any guardian, like `tighten`:
+    ///         an owner's plain-words "max 10% in HSK" can be applied at once by the agent.
+    function tightenTargets(uint16[] calldata newTargets) external {
+        if (msg.sender != owner && msg.sender != agent && !isGuardian[msg.sender]) revert NotAuthorized();
+        uint256 n = _assets.length;
+        if (newTargets.length != n) revert InvalidParams();
+        for (uint256 i; i < n; ++i) {
+            if (newTargets[i] > targetBps[_assets[i]]) revert NotTighter();
+            targetBps[_assets[i]] = newTargets[i];
+        }
+        _bumpPolicy(true);
+        emit TargetsUpdated(newTargets, driftBps, msg.sender, true);
     }
 
     /// @notice Replace the countersigning committee (owner only). Invalidates outstanding permits.
@@ -556,10 +603,6 @@ contract CountersignVault {
         return _guardians;
     }
 
-    /// @notice Kept for v1 tooling: the first guardian.
-    function guardian() external view returns (address) {
-        return _guardians.length > 0 ? _guardians[0] : address(0);
-    }
 
     function domainSeparator() public view returns (bytes32) {
         return keccak256(abi.encode(DOMAIN_TYPEHASH, NAME_HASH, VERSION_HASH, block.chainid, address(this)));
@@ -596,13 +639,27 @@ contract CountersignVault {
 
     /// @notice Net asset value in quote units: quote balance + every asset balance at its pool TWAP.
     function nav() public view returns (uint256 total) {
+        (total,) = allocation();
+    }
+
+    function targets() public view returns (uint16[] memory t) {
+        t = new uint16[](_assets.length);
+        for (uint256 i; i < t.length; ++i) {
+            t[i] = targetBps[_assets[i]];
+        }
+    }
+
+    /// @notice Allocation helper: NAV and the TWAP value of every asset balance, in quote units.
+    function allocation() public view returns (uint256 navTotal, uint256[] memory values) {
         address q = quote;
-        total = IERC20(q).balanceOf(address(this));
         uint32 w = _mandate.twapWindow;
-        for (uint256 i; i < _assets.length; ++i) {
+        values = new uint256[](_assets.length);
+        navTotal = IERC20(q).balanceOf(address(this));
+        for (uint256 i; i < values.length; ++i) {
             address a = _assets[i];
             uint256 bal = IERC20(a).balanceOf(address(this));
-            if (bal != 0) total += _twapQuote(a, q, assetFee[a], bal, w);
+            if (bal != 0) values[i] = _twapQuote(a, q, assetFee[a], bal, w);
+            navTotal += values[i];
         }
     }
 
@@ -612,20 +669,22 @@ contract CountersignVault {
         view
         returns (uint256 twapValue, uint256 cost, bool stopTriggered, bool takeProfitTriggered)
     {
-        Position memory pos = positions[asset];
-        if (pos.qty == 0) return (0, 0, false, false);
-        Mandate memory m = _mandate;
-        twapValue = _twapQuote(asset, quote, assetFee[asset], pos.qty, m.twapWindow);
-        cost = pos.cost;
-        stopTriggered = m.stopLossBps != 0 && twapValue * 10_000 <= cost * (10_000 - uint256(m.stopLossBps));
-        takeProfitTriggered = m.takeProfitBps != 0 && twapValue * 10_000 >= cost * (10_000 + uint256(m.takeProfitBps));
+        if (positions[asset].qty == 0) return (0, 0, false, false);
+        uint8 kind;
+        (twapValue, cost, kind) = _stopTrigger(asset, _mandate);
+        stopTriggered = kind == KIND_STOP;
+        takeProfitTriggered = kind == KIND_TAKE_PROFIT;
     }
 
-    function currentDay() external view returns (uint128 volume, int128 pnl) {
-        DayStats memory d = dayStats;
-        if (d.day != uint64(block.timestamp / 1 days)) return (0, 0);
-        return (d.volume, d.pnl);
+    /// @dev Judged on the WHOLE tracked position at the TWAP (never on a slice). 0 = not triggered.
+    function _stopTrigger(address asset, Mandate memory m) internal view returns (uint256 twapAll, uint256 cost, uint8 kind) {
+        Position memory pos = positions[asset];
+        twapAll = _twapQuote(asset, quote, assetFee[asset], pos.qty, m.twapWindow);
+        cost = pos.cost;
+        if (m.stopLossBps != 0 && twapAll * 10_000 <= cost * (10_000 - uint256(m.stopLossBps))) kind = KIND_STOP;
+        else if (m.takeProfitBps != 0 && twapAll * 10_000 >= cost * (10_000 + uint256(m.takeProfitBps))) kind = KIND_TAKE_PROFIT;
     }
+
 
     // ============================================================ INTERNALS
 
@@ -663,7 +722,7 @@ contract CountersignVault {
     function _setMandate(Mandate memory m, bool tightenOnly) internal {
         if (
             m.maxSlippageBps > MAX_SLIPPAGE_BPS || m.twapWindow < 60 || m.twapWindow > 3600
-                || m.expiry <= block.timestamp || m.tiersMask > 7 || m.stopLossBps >= 10_000
+                || m.expiry <= block.timestamp || m.tiersMask > 15 || m.stopLossBps >= 10_000
                 || m.maxDrawdownBps >= 10_000
                 || (_assets.length < 8 && m.assetsMask >= (uint8(1) << uint8(_assets.length)))
         ) revert InvalidParams();
@@ -673,7 +732,7 @@ contract CountersignVault {
 
     function _bumpPolicy(bool tightenOnly) internal {
         uint256 nonce = ++policyNonce;
-        bytes32 h = keccak256(abi.encode(address(this), nonce, _mandate, _guardians, threshold));
+        bytes32 h = keccak256(abi.encode(address(this), nonce, _mandate, _guardians, threshold, targets(), driftBps));
         policyHash = h;
         emit MandateUpdated(h, nonce, msg.sender, tightenOnly);
     }
@@ -689,8 +748,11 @@ contract CountersignVault {
         if (!_tierEnabled(m.tiersMask, p.tier)) revert TierNotAllowed(p.tier);
         if (p.amountIn > m.maxTradeQuote) revert TradeTooLarge(p.amountIn, m.maxTradeQuote);
         if (
-            p.expectedNetValue < int256(uint256(m.minNetValueQuote))
-                || (m.minNetValueQuote == 0 && p.expectedNetValue <= 0)
+            p.tier != TIER_ALLOCATE
+                && (
+                    p.expectedNetValue < int256(uint256(m.minNetValueQuote))
+                        || (m.minNetValueQuote == 0 && p.expectedNetValue <= 0)
+                )
         ) {
             revert ExpectedLoss(p.expectedNetValue, m.minNetValueQuote);
         }
@@ -724,6 +786,27 @@ contract CountersignVault {
             if (p.refAmountOut == 0 || p.minOut < required) revert InsufficientEdge(p.minOut, required);
         } else if (p.tier == TIER_DIRECTIONAL) {
             if (p.predictionHash == bytes32(0)) revert MissingPrediction();
+        }
+    }
+
+    /// @dev Allocation rule, all values at the pool TWAP. `delta` is the quote value moving in (buy)
+    ///      or out (sell) of `asset`. A buy needs value < target - drift and value + delta <= target;
+    ///      a sell needs value > target + drift and value - delta >= target.
+    function _checkAllocation(address asset, uint256 delta, bool isBuy) internal view {
+        if (driftBps == 0) revert TierNotAllowed(TIER_ALLOCATE); // owner has not signed targets
+        (uint256 navTotal, uint256[] memory values) = allocation();
+        uint256 value = values[assetIndexPlusOne[asset] - 1];
+        uint256 t = uint256(targetBps[asset]);
+        uint256 target = (navTotal * t) / 10_000;
+        if (isBuy) {
+            uint256 bandFloor = t > driftBps ? (navTotal * (t - driftBps)) / 10_000 : 0;
+            if (value >= bandFloor) revert OffTarget(value, bandFloor);
+            if (value + delta > target) revert OffTarget(value + delta, target);
+        } else {
+            uint256 bandCeiling = (navTotal * (t + driftBps)) / 10_000;
+            if (value <= bandCeiling) revert OffTarget(value, bandCeiling);
+            uint256 valueAfter = delta > value ? 0 : value - delta;
+            if (valueAfter < target) revert OffTarget(valueAfter, target);
         }
     }
 
@@ -789,7 +872,7 @@ contract CountersignVault {
     }
 
     function _tierEnabled(uint8 mask, uint8 tier) internal pure returns (bool) {
-        return tier >= 1 && tier <= 3 && (mask & (uint8(1) << (tier - 1))) != 0;
+        return tier >= 1 && tier <= 4 && (mask & (uint8(1) << (tier - 1))) != 0;
     }
 
     function _rollDay() internal {

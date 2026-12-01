@@ -169,7 +169,7 @@ contract InvariantsTest is BaseTest {
     /// Nobody but the owner can change who controls the vault.
     function invariant_RolesImmutableWithoutOwner() public view virtual {
         assertEq(vault.owner(), owner);
-        assertEq(vault.guardian(), guardian);
+        assertEq(vault.guardians()[0], guardian);
         assertEq(vault.agent(), agent);
     }
 

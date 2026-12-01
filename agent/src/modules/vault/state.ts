@@ -4,8 +4,8 @@ import type { AssetSymbol, NetworkConfig } from "../../config.js";
 import { fromUnits } from "../../common/math.js";
 
 /** Tiers as the vault numbers them. */
-export const TIER = { EXIT: 0, A: 1, B: 2, C: 3 } as const;
-export type TierName = "A" | "B" | "C";
+export const TIER = { EXIT: 0, A: 1, B: 2, C: 3, D: 4 } as const;
+export type TierName = "A" | "B" | "C" | "D";
 export const tierBit = (t: TierName) => 1 << (TIER[t] - 1);
 
 export interface Mandate {
@@ -59,6 +59,11 @@ export interface VaultState {
   dayVolume: bigint;
   dayPnl: bigint;
   lastEntryAt: number;
+  /** v2.2 allocation: owner-signed target weights (bps of NAV, same order as positions), drift band,
+   *  and the vault's own TWAP valuation. Empty / 0 / null on a pre-2.2 vault. */
+  targetsBps: number[];
+  driftBps: number;
+  allocation: { nav: bigint; values: bigint[] } | null;
   readAt: number;
 }
 
@@ -78,7 +83,7 @@ export async function readVaultState(client: PublicClient, net: NetworkConfig, v
       { ...c, functionName: "policyHash" },
       { ...c, functionName: "mandate" },
       { ...c, functionName: "assets" },
-      { ...c, functionName: "currentDay" },
+      { ...c, functionName: "dayStats" }, // (day, volume, pnl); v2.2 dropped currentDay()
       { ...c, functionName: "lastEntryAt" },
       { ...c, functionName: "breakerTripped" },
       { ...c, functionName: "highWaterMark" },
@@ -110,7 +115,27 @@ export async function readVaultState(client: PublicClient, net: NetworkConfig, v
     };
   });
   const m = mandate as unknown as Mandate;
-  const [vol, pnl] = day as readonly [bigint, bigint];
+  const [dayNo, vol0, pnl0] = day as readonly [bigint, bigint, bigint];
+  const sameDay = dayNo === BigInt(Math.floor(Date.now() / 86_400_000));
+  const vol = sameDay ? vol0 : 0n;
+  const pnl = sameDay ? pnl0 : 0n;
+  // v2.2 allocation reads (absent on older vaults)
+  let targetsBps: number[] = assetList.map(() => 0);
+  let driftBps = 0;
+  let allocation: VaultState["allocation"] = null;
+  try {
+    const [t, d, a] = await Promise.all([
+      client.readContract({ ...c, functionName: "targets" }),
+      client.readContract({ ...c, functionName: "driftBps" }),
+      client.readContract({ ...c, functionName: "allocation" }),
+    ]);
+    targetsBps = (t as readonly number[]).map(Number);
+    driftBps = Number(d);
+    const [n, vals] = a as readonly [bigint, readonly bigint[]];
+    allocation = { nav: n, values: [...vals] };
+  } catch {
+    /* pre-2.2 vault */
+  }
   return {
     mode: "onchain",
     address: vault,
@@ -143,7 +168,25 @@ export async function readVaultState(client: PublicClient, net: NetworkConfig, v
     dayVolume: vol,
     dayPnl: pnl,
     lastEntryAt: Number(lastEntryAt),
+    targetsBps,
+    driftBps,
+    allocation,
     readAt: Date.now(),
+  };
+}
+
+/** v2.2 target vs actual weights (TWAP-valued by the vault itself), for the API and the dashboard. */
+export function allocationJson(v: VaultState) {
+  if (!v.allocation || v.driftBps === 0) return null;
+  const nav = Number(v.allocation.nav) / 10 ** v.quoteDecimals;
+  return {
+    navUsdt: nav,
+    driftPct: v.driftBps / 100,
+    cashPct: nav > 0 ? (1 - v.allocation.values.reduce((a, x) => a + Number(x), 0) / 10 ** v.quoteDecimals / nav) * 100 : 100,
+    assets: v.positions.map((p, i) => {
+      const value = Number(v.allocation!.values[i] ?? 0n) / 10 ** v.quoteDecimals;
+      return { asset: p.asset, valueUsdt: value, weightPct: nav > 0 ? (value / nav) * 100 : 0, targetPct: (v.targetsBps[i] ?? 0) / 100 };
+    }),
   };
 }
 
@@ -189,6 +232,9 @@ export function paperVaultState(net: NetworkConfig, usdtBalance = 10, mandate?: 
     dayVolume: 0n,
     dayPnl: 0n,
     lastEntryAt: 0,
+    targetsBps: net.pools.map(() => 0),
+    driftBps: 0,
+    allocation: null,
     readAt: Date.now(),
   };
 }

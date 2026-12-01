@@ -185,7 +185,7 @@ contract V2Test is BaseTest {
         assertGt(out, 0);
         (uint128 qty,) = v2.positions(address(whsk));
         assertEq(qty, 0);
-        (, int128 pnl) = v2.currentDay();
+        (, int128 pnl) = today(v2);
         assertLt(pnl, 0);
 
         vm.warp(vm.getBlockTimestamp() + 61);
@@ -243,11 +243,27 @@ contract V2Test is BaseTest {
         (,,, bool tp) = v2.stopStatus(address(whsk));
         assertTrue(tp);
         v2.stopOut(address(whsk), got, 0);
-        (, int128 pnl) = v2.currentDay();
+        (, int128 pnl) = today(v2);
         assertGt(pnl, 0);
         // a take-profit does not lock re-entry
         vm.warp(vm.getBlockTimestamp() + 61);
         buy2(address(whsk), 10e6);
+    }
+
+    /// Regression (found live on mainnet v2): a dust slice of a FLAT position must not pass as a
+    /// stop or a take-profit because of rounding in the slice valuation.
+    function test_StopOut_DustSliceOfFlatPositionIsRefused() public {
+        uint256 got = buy2(address(whsk), 50e6);
+        address stranger = makeAddr("griefer");
+        uint256[4] memory sizes = [uint256(1), 1e9, 1e13, got / 1e6];
+        for (uint256 i; i < sizes.length; i++) {
+            vm.prank(stranger);
+            vm.expectRevert();
+            v2.stopOut(address(whsk), sizes[i], 0);
+        }
+        (uint128 qty,) = v2.positions(address(whsk));
+        assertEq(qty, got);
+        assertEq(v2.reentryBlockedUntil(address(whsk)), 0);
     }
 
     function test_StopOut_UntrackedOrUnknownRefused() public {

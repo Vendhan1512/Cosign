@@ -11,6 +11,10 @@ export interface GuardianPolicy {
   gasUnits: number; // gas estimate per vault swap (measured 205k–284k on fork)
   minNetValueUsdt: number; // entries must clear this after all costs
   permitTtlSec: number;
+  /** tier D: total cost (pool fee + impact + gas) a rebalance may spend, in bps of the trade */
+  maxRebalanceCostBps: number;
+  /** tier D: minimum trade value, so gas stays a small share of it */
+  minRebalanceUsdt: number;
 }
 
 export const DEFAULT_GUARDIAN_POLICY: GuardianPolicy = {
@@ -21,6 +25,8 @@ export const DEFAULT_GUARDIAN_POLICY: GuardianPolicy = {
   gasUnits: 300_000,
   minNetValueUsdt: 0,
   permitTtlSec: 120,
+  maxRebalanceCostBps: 150,
+  minRebalanceUsdt: 2.5,
 };
 
 export interface Reservations {
@@ -86,6 +92,7 @@ export function validate(inp: ValidationInput): ValidationResult {
   const checks: Check[] = [];
   const add = (c: Check) => checks.push(c);
   const isBuy = p.side === "BUY";
+  const isAlloc = p.tier === "D";
   const amountIn = BigInt(p.amountIn);
   const qd = inp.quoteDecimals;
   const bd = inp.baseDecimals;
@@ -107,7 +114,7 @@ export function validate(inp: ValidationInput): ValidationResult {
   const pos = v.positions.find((x) => x.asset === p.asset);
   add({ name: "mandate-expiry", pass: BigInt(inp.nowSec) <= m.expiry, severity: "hard", value: inp.nowSec, limit: Number(m.expiry) });
   if (isBuy) {
-    const tierOk = p.tier === "B" || p.tier === "C" ? (m.tiersMask & tierBit(p.tier)) !== 0 : false;
+    const tierOk = p.tier === "B" || p.tier === "C" || p.tier === "D" ? (m.tiersMask & tierBit(p.tier)) !== 0 : false;
     add({ name: "tier-allowed", pass: tierOk, severity: "hard", value: p.tier, limit: m.tiersMask });
     add({ name: "asset-allowed", pass: !!pos && (m.assetsMask & (1 << pos.index)) !== 0, severity: "hard", value: p.asset });
     add({ name: "not-paused", pass: !v.paused, severity: "hard" });
@@ -163,11 +170,40 @@ export function validate(inp: ValidationInput): ValidationResult {
     add({ name: "sworn-prediction", pass: !!p.predictionHash && !!p.prediction && !!p.strategist, severity: "hard" });
   }
 
+  // ---------------- tier D: allocation toward the owner's signed targets (mirrors the vault)
+  if (isAlloc) {
+    const idx = pos?.index ?? -1;
+    const alloc = v.allocation;
+    const t = idx >= 0 ? (v.targetsBps[idx] ?? 0) : 0;
+    const drift = v.driftBps;
+    add({ name: "owner-targets-signed", pass: !!alloc && drift > 0, severity: "hard", note: "the owner must sign target weights (setTargets) before the agent may rebalance" });
+    if (alloc && drift > 0 && idx >= 0) {
+      const navU = fromRaw(alloc.nav, qd);
+      const valU = fromRaw(alloc.values[idx] ?? 0n, qd);
+      const tradeU = amountInUsdt;
+      if (isBuy) {
+        add({ name: "underweight", pass: navU > 0 && valU < (navU * Math.max(0, t - drift)) / 10_000 && t > drift, severity: "hard", value: navU > 0 ? +((valU / navU) * 100).toFixed(2) : null, limit: (t - drift) / 100, note: "buy only while the asset is below target − band (% of NAV)" });
+        add({ name: "no-overshoot", pass: valU + tradeU <= (navU * t) / 10_000, severity: "hard", value: +(valU + tradeU).toFixed(4), limit: +((navU * t) / 10_000).toFixed(4), note: "value after the buy must not exceed the target (USDT)" });
+      } else {
+        add({ name: "overweight", pass: navU > 0 && valU > (navU * (t + drift)) / 10_000, severity: "hard", value: navU > 0 ? +((valU / navU) * 100).toFixed(2) : null, limit: (t + drift) / 100, note: "sell only while the asset is above target + band (% of NAV)" });
+        add({ name: "no-undershoot", pass: valU - tradeU >= (navU * t) / 10_000, severity: "hard", value: +(valU - tradeU).toFixed(4), limit: +((navU * t) / 10_000).toFixed(4), note: "value after the sell must not fall below the target (USDT)" });
+      }
+    }
+    add({ name: "rebalance-min-size", pass: amountInUsdt >= pol.minRebalanceUsdt, severity: "hard", value: +amountInUsdt.toFixed(4), limit: pol.minRebalanceUsdt, note: "smaller trades pay too much gas for what they move" });
+  }
+
   // ---------------- costs & expected net value
   const exitFrac = feeFrac + Math.max(0, impactBps ?? 0) / 10_000;
   let expectedNet = 0;
   let exitCostUsdt = 0;
-  if (isBuy) {
+  if (isAlloc) {
+    // A rebalance makes no profit claim. The committee signs its honest cost (negative), and caps it.
+    const costUsdt = amountInUsdt * (feeFrac + Math.max(0, impactBps ?? 0) / 10_000) + gasUsdt;
+    expectedNet = -costUsdt;
+    exitCostUsdt = 0;
+    const costBps = amountInUsdt > 0 ? (costUsdt / amountInUsdt) * 10_000 : Infinity;
+    add({ name: "rebalance-cost-budget", pass: costBps <= pol.maxRebalanceCostBps, severity: "soft", value: +costBps.toFixed(1), limit: pol.maxRebalanceCostBps, note: "pool fee + price impact + gas, in bps of the trade" });
+  } else if (isBuy) {
     const outHuman = fromRaw(minOut, bd);
     const markRef = ref ?? spot;
     exitCostUsdt = outHuman * markRef * exitFrac + gasUsdt;
@@ -202,7 +238,8 @@ export function validate(inp: ValidationInput): ValidationResult {
     const conc = vaultValue > 0 ? (assetAfter / vaultValue) * 100 : 100;
     const tot = vaultValue > 0 ? (allAfter / vaultValue) * 100 : 100;
     add({ name: "concentration", pass: conc <= pol.maxConcentrationPct, severity: "hard", value: +conc.toFixed(1), limit: pol.maxConcentrationPct, note: `${p.asset} share of vault value after the trade (%)` });
-    add({ name: "total-exposure", pass: tot <= pol.maxTotalExposurePct, severity: "hard", value: +tot.toFixed(1), limit: pol.maxTotalExposurePct, note: "non-USDT share of vault value after the trade (%)" });
+    // tier D: the owner's signed targets ARE the exposure policy (checked above, and by the vault)
+    if (!isAlloc) add({ name: "total-exposure", pass: tot <= pol.maxTotalExposurePct, severity: "hard", value: +tot.toFixed(1), limit: pol.maxTotalExposurePct, note: "non-USDT share of vault value after the trade (%)" });
   }
 
   // ---------------- adaptive execution plan

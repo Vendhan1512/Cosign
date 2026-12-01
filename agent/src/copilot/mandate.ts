@@ -13,6 +13,26 @@ export interface MandateChanges {
   stopLossPct?: number; // v2 permissionless stop-loss (0 = off)
   takeProfitPct?: number; // v2 permissionless take-profit (0 = off)
   maxDrawdownPct?: number; // v2 NAV breaker (0 = off)
+  /** v2.2 target weights in % of NAV, e.g. { WHSK: 10 } for "max 10% in HSK". Only listed assets change. */
+  targetsPct?: Partial<Record<"WHSK" | "WETH" | "WBTC", number>>;
+}
+
+/** Target-weight diff for v2.2 vaults: lower-only changes the agent may apply with tightenTargets(). */
+export function applyTargets(currentBps: number[], ch: MandateChanges["targetsPct"]): { proposed: number[]; rows: DiffRow[]; lowerOnly: boolean; changed: boolean; notes: string[] } {
+  const proposed = [...currentBps];
+  const notes: string[] = [];
+  if (ch) for (const [a, pct] of Object.entries(ch)) {
+    const i = ASSET_ORDER.indexOf(a as (typeof ASSET_ORDER)[number]);
+    if (i < 0 || i >= proposed.length || pct === undefined || !Number.isFinite(pct)) continue;
+    proposed[i] = Math.max(0, Math.min(10_000, Math.round(pct * 100)));
+  }
+  const sum = proposed.reduce((x, y) => x + y, 0);
+  if (sum > 10_000) notes.push(`targets add up to ${(sum / 100).toFixed(1)}% — the vault refuses more than 100%`);
+  const rows: DiffRow[] = proposed
+    .map((t, i) => ({ t, c: currentBps[i] ?? 0, i }))
+    .filter((x) => x.t !== x.c)
+    .map((x) => ({ field: `target:${ASSET_ORDER[x.i]}`, label: `Target weight ${ASSET_ORDER[x.i]}`, from: `${(x.c / 100).toFixed(1)}%`, to: `${(x.t / 100).toFixed(1)}%`, direction: x.t < x.c ? "tighter" : "looser" }));
+  return { proposed, rows, lowerOnly: rows.every((r) => r.direction === "tighter"), changed: rows.length > 0, notes };
 }
 
 export const ASSET_ORDER = ["WHSK", "WETH", "WBTC"] as const;

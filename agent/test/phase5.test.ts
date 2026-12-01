@@ -63,6 +63,7 @@ class FakeChain implements ChainOps {
   async checkBreaker() { return tid(0xb4ea); }
   async anchorDecisions() { return tid(0xa4c0); }
   async tighten() { return tid(0x7167); }
+  async tightenTargets() { return tid(0x7168); }
   mine(hash: Hex, tradeId: Hex, status: "success" | "reverted" = "success") {
     this.receipts.set(hash, { status, blockNumber: 100n, gasUsed: 250_000n, effectiveGasPrice: 500_000_000_000n, logs: status === "success" ? [fillLog(tradeId, 5_000_000n, 82_000n, 0n)] : [] });
     if (status === "success") this.used.add(tradeId);

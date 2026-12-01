@@ -8,7 +8,7 @@ const Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 export const ProposalZ = z.object({
   proposalId: z.string().min(4).max(80),
   vault: Address.nullable(),
-  tier: z.enum(["EXIT", "A", "B", "C"]),
+  tier: z.enum(["EXIT", "A", "B", "C", "D"]), // D = v2.2 allocation (toward owner-signed targets)
   asset: AssetZ,
   side: z.enum(["BUY", "SELL"]),
   amountIn: z.string().regex(/^\d+$/), // raw units of tokenIn

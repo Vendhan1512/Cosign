@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Dojang — Owner Console</title>
+<title>Cosign — Owner Console</title>
 <style>
   :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --acc:#3fb950; --warn:#d29922; --err:#f85149; }
   * { box-sizing: border-box; }
@@ -32,7 +32,7 @@
 </head>
 <body>
 <main>
-  <h1>Dojang 도장 — Owner Console</h1>
+  <h1>Cosign — Owner Console</h1>
   <div class="sub">You stay the owner. Every action here is signed in <b>your own wallet</b>. No private key ever leaves it.</div>
 
   <div class="card">
@@ -68,13 +68,13 @@
           <option value="1">1 of 2 — either may approve</option>
         </select>
       </label>
-      <label>Stop-loss, anyone can trigger (%)<input id="stopLoss" type="number" step="any" value="3" /></label>
-      <label>Take-profit, anyone can trigger (%, 0 = off)<input id="takeProfit" type="number" step="any" value="0" /></label>
+      <label>Stop-loss, anyone can trigger (%)<input id="stopLoss" type="number" step="any" value="2" /></label>
+      <label>Take-profit, anyone can trigger (%, 0 = off)<input id="takeProfit" type="number" step="any" value="2" /></label>
       <label>Drawdown breaker on vault value (%)<input id="maxDd" type="number" step="any" value="10" /></label>
-      <label>Max per trade (USDT)<input id="maxTrade" type="number" step="any" value="5" /></label>
-      <label>Max daily volume (USDT)<input id="dailyVol" type="number" step="any" value="20" /></label>
+      <label>Max per trade (USDT)<input id="maxTrade" type="number" step="any" value="10" /></label>
+      <label>Max daily volume (USDT)<input id="dailyVol" type="number" step="any" value="40" /></label>
       <label>Stop new trades after daily loss of (USDT)<input id="dailyLoss" type="number" step="any" value="1" /></label>
-      <label>Max exposure per asset (USDT)<input id="maxExp" type="number" step="any" value="10" /></label>
+      <label>Max exposure per asset (USDT)<input id="maxExp" type="number" step="any" value="15" /></label>
       <label>Cooldown between entries (seconds)<input id="cooldown" type="number" value="120" /></label>
       <label>Max slippage vs TWAP (bps, 100 = 1%)<input id="slip" type="number" value="100" /></label>
       <label>Min edge for spread trades (bps)<input id="edge" type="number" value="30" /></label>
@@ -82,13 +82,15 @@
         <select id="tiers">
           <option value="1">Low — arbitrage only (Tier A)</option>
           <option value="3">Medium — + spread (A+B)</option>
-          <option value="7" selected>High — + AI directional (A+B+C)</option>
+          <option value="7">High — + AI directional (A+B+C)</option>
+          <option value="15" selected>Allocation — rebalance to my target weights (+ A+B+C)</option>
         </select>
       </label>
       <label>Mandate duration (days)<input id="days" type="number" value="14" /></label>
     </div>
     <div class="hint" id="assetsHint"></div>
-    <div class="hint">Why 5 USDT per trade: at ~500 gwei a vault swap costs ~$0.012 of gas, so a round trip costs ~$0.024. Below ~3 USDT per trade the Guardian will (correctly) refuse almost every trade as unprofitable.</div>
+    <div class="hint">Allocation (v2.2): after creating the vault, sign your target weights below. The agent then rebalances toward them by itself, and every rebalance still needs both committee signatures.</div>
+    <div class="hint">Why at least 5 USDT per trade: at ~500 gwei a vault swap costs ~$0.012 of gas, so a round trip costs ~$0.024. Below ~3 USDT per trade the Guardian will (correctly) refuse almost every trade as unprofitable.</div>
     <div class="row" style="margin-top:14px">
       <button id="create" disabled>Create my vault</button>
     </div>
@@ -101,6 +103,15 @@
       <button class="secondary" id="refresh" disabled>Refresh</button>
     </div>
     <div class="kv" style="margin-top:14px" id="vaultInfo"></div>
+    <h2 style="margin-top:18px;font-size:15px">Target weights (v2.2): what the agent rebalances toward</h2>
+    <div class="grid">
+      <label>WBTC (% of vault)<input id="tWBTC" type="number" step="any" value="35" /></label>
+      <label>WETH (% of vault)<input id="tWETH" type="number" step="any" value="30" /></label>
+      <label>WHSK (% of vault)<input id="tWHSK" type="number" step="any" value="15" /></label>
+      <label>Drift band before rebalancing (%)<input id="tDrift" type="number" step="any" value="5" /></label>
+    </div>
+    <div class="hint">The rest stays in USDT. The agent may only LOWER a target (for example when you say "max 10% in HSK" in Mission Control). Raising one always needs your wallet.</div>
+    <div class="row" style="margin-top:10px"><button id="setTargets" disabled>Sign target weights</button></div>
     <div class="row" style="margin-top:14px">
       <input id="depAmt" type="number" step="any" placeholder="USDT amount" style="width:160px" />
       <button id="deposit" disabled>Deposit USDT</button>
@@ -136,10 +147,11 @@ const FACTORY_ABI = [
   "event VaultCreated(address indexed owner, address indexed vault, address agent, address[] guardians, uint8 threshold)",
 ];
 const VAULT_ABI = [
-  "function owner() view returns (address)", "function agent() view returns (address)", "function guardian() view returns (address)", "function guardians() view returns (address[])", "function threshold() view returns (uint8)",
+  "function owner() view returns (address)", "function agent() view returns (address)", "function guardians() view returns (address[])", "function threshold() view returns (uint8)",
   "function paused() view returns (bool)", "function policyHash() view returns (bytes32)", "function quote() view returns (address)",
   "function mandate() view returns ((uint128 maxTradeQuote,uint128 dailyVolumeQuote,uint128 dailyLossQuote,uint128 maxExposureQuote,uint128 minArbProfitQuote,uint32 cooldown,uint32 twapWindow,uint16 maxSlippageBps,uint16 minEdgeBps,uint8 tiersMask,uint8 assetsMask,uint64 expiry))",
   "function pause()", "function unpause()", "function setAgent(address)", "function withdraw(address token,uint256 amount)",
+  "function setTargets(uint16[] newTargets, uint16 drift)", "function targets() view returns (uint16[])", "function driftBps() view returns (uint16)", "function VERSION() view returns (string)",
 ];
 const ERC20_ABI = ["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)", "function symbol() view returns (string)", "function transfer(address,uint256) returns (bool)"];
 
@@ -169,10 +181,21 @@ async function switchNetwork(id) {
 }
 
 async function connect() {
-  if (!window.ethereum) { log("No browser wallet found. Install MetaMask (or another EIP-1193 wallet).", "err"); return; }
+  if (!window.ethereum) { log("No browser wallet found. Open this page in the browser where MetaMask/Rabby is installed, and allow the extension on 127.0.0.1.", "err"); return; }
   const want = Number($("net").value);
-  await window.ethereum.request({ method: "eth_requestAccounts" });
-  await switchNetwork(want);
+  try {
+    log("Waiting for your wallet: approve the connection in the extension popup (click the extension icon if no popup appears)…");
+    await window.ethereum.request({ method: "eth_requestAccounts" });
+    log(`Switching the wallet to ${NETS[want].name} (${want})…`);
+    await switchNetwork(want);
+  } catch (e) {
+    const code = e?.code ?? e?.error?.code;
+    const why = code === -32002 ? "a wallet request is already open: click the extension icon and finish (or reject) it, then press Connect again"
+      : code === 4001 ? "you rejected the request in the wallet"
+      : (e?.message || String(e));
+    log(`Connect failed: ${why}`, "err");
+    return;
+  }
   provider = new BrowserProvider(window.ethereum);
   signer = await provider.getSigner();
   account = await signer.getAddress();
@@ -230,7 +253,7 @@ async function refreshVaults() {
   const list = await f.vaultsOf(account);
   $("vaults").innerHTML = list.length ? list.map((v) => `<option>${v}</option>`).join("") : "<option>— no vault yet —</option>";
   const has = list.length > 0;
-  ["deposit", "depositHsk", "pause", "unpause", "revoke", "withdraw"].forEach((id) => ($(id).disabled = !has));
+  ["deposit", "depositHsk", "pause", "unpause", "revoke", "withdraw", "setTargets"].forEach((id) => ($(id).disabled = !has));
   if (has) await showVault(list[list.length - 1]);
 }
 
@@ -241,9 +264,15 @@ async function showVault(addr) {
   const v = new Contract(addr, VAULT_ABI, provider);
   const usdt = new Contract(deploy.quote, ERC20_ABI, provider);
   const whskC = new Contract(deploy.assets[0], ERC20_ABI, provider);
-  const [o, a, g, p, m, b, wb] = await Promise.all([v.owner(), v.agent(), v.guardian(), v.paused(), v.mandate(), usdt.balanceOf(addr), whskC.balanceOf(addr)]);
+  const [o, a, g, p, m, b, wb] = await Promise.all([v.owner(), v.agent(), v.guardians().then((x) => x.join(", ")), v.paused(), v.mandate(), usdt.balanceOf(addr), whskC.balanceOf(addr)]);
   const fmt = (x) => formatUnits(x, quoteDecimals);
   const ex = NETS[chainId].explorer;
+  let alloc = "not supported by this vault version";
+  try {
+    const [t, d] = await Promise.all([v.targets(), v.driftBps()]);
+    const names = { [deploy.assets[0].toLowerCase()]: "WHSK", [deploy.assets[1].toLowerCase()]: "WETH", [deploy.assets[2].toLowerCase()]: "WBTC" };
+    alloc = Number(d) === 0 ? "not signed yet — set them below" : deploy.assets.map((a, i) => `${names[a.toLowerCase()]} ${(Number(t[i]) / 100).toFixed(1)}%`).join(" · ") + ` · band ±${Number(d) / 100}%`;
+  } catch {}
   $("vaultInfo").innerHTML = `
     <div>Vault</div><div class="mono"><a target="_blank" href="${ex}/address/${addr}">${addr}</a></div>
     <div>Owner</div><div class="mono">${o}</div>
@@ -252,6 +281,7 @@ async function showVault(addr) {
     <div>Status</div><div class="${p ? "warn" : "ok"}">${p ? "PAUSED (exits only)" : "ACTIVE"}</div>
     <div>USDT in vault</div><div>${fmt(b)}</div>
     <div>WHSK in vault</div><div>${Number(formatUnits(wb, 18)).toFixed(4)}</div>
+    <div>Target weights</div><div>${alloc}</div>
     <div>Mandate</div><div>max ${fmt(m.maxTradeQuote)} / trade · ${fmt(m.dailyVolumeQuote)} / day · stop at −${fmt(m.dailyLossQuote)} · exposure ${fmt(m.maxExposureQuote)} · cooldown ${m.cooldown}s · slippage ${m.maxSlippageBps} bps · edge ${m.minEdgeBps} bps · tiers ${m.tiersMask} · expires ${new Date(Number(m.expiry) * 1000).toLocaleString()}</div>`;
 }
 
@@ -279,6 +309,16 @@ $("fundAgent").onclick = async () => {
   if (amt === 0n) return log("Enter an HSK amount first.", "warn");
   try { log(`Send ${$("gasAmt").value} HSK gas to Agent ${to}: confirm in your wallet…`); const tx = await signer.sendTransaction({ to, value: amt }); log(`Submitted: ${tx.hash}`); await tx.wait(); log("Agent funded.", "ok"); }
   catch (e) { log(e.shortMessage || e.message, "err"); }
+};
+$("setTargets").onclick = () => {
+  // vault asset order is deploy.assets (WHSK, WETH, WBTC)
+  const pct = { WHSK: $("tWHSK").value, WETH: $("tWETH").value, WBTC: $("tWBTC").value };
+  const order = ["WHSK", "WETH", "WBTC"];
+  const bps = order.map((k) => Math.round(Number(pct[k] || 0) * 100));
+  const drift = Math.round(Number($("tDrift").value || 0) * 100);
+  if (bps.reduce((a, b) => a + b, 0) > 10000) return log("Targets add up to more than 100%.", "err");
+  if (drift <= 0 || drift > 2000) return log("The drift band must be between 0 and 20%.", "err");
+  send("Sign target weights", () => vault().setTargets(bps, drift));
 };
 $("pause").onclick = () => send("Pause", () => vault().pause());
 $("unpause").onclick = () => send("Unpause", () => vault().unpause());

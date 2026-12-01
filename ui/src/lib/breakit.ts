@@ -55,8 +55,13 @@ export async function runAttacks(
   ]);
   onInfo({ vault, owner, agent, guardians, threshold: Number(threshold) });
   const asset = assets[0] as Address;
+  const held = BigInt(((await read("positions", [asset])) as readonly [bigint, bigint])[0]);
+  // v2.2 allocation (a pre-2.2 vault has no targets(): the allocation attacks then revert without a name)
+  const targets: number[] = await read("targets").then((t: readonly number[]) => t.map(Number)).catch(() => assets.map(() => 0));
   const path = encodePacked(["address", "uint24", "address"], [quote, 3000, asset]);
-  const now = Math.floor(Date.now() / 1000);
+  // Chain time, not the browser clock: the latest block can lag the visitor's clock by seconds,
+  // which once made "expired" permits look still valid (and the vault refuse them for another reason).
+  const now = Number((await c.getBlock()).timestamp);
   const attacker = privateKeyToAccount(generatePrivateKey());
   const attacker2 = privateKeyToAccount(generatePrivateKey());
   const permit = (over: Partial<Permit> = {}): Permit => ({
@@ -80,7 +85,7 @@ export async function runAttacks(
     [attacker.address, exec(permit(), [])],
     [guardians[0], exec(permit(), [])],
     [agent, exec(permit({ policyHash: keccak256(toHex("old-policy")) }), [])],
-    [agent, exec(permit({ deadline: BigInt(now - 1) }), [])],
+    [agent, exec(permit({ deadline: BigInt(now - 3600) }), [])],
     [agent, exec(permit(), [], encodePacked(["address", "uint24", "address"], [quote, 10000, asset]))],
     [agent, enc("withdraw", [quote, 1n])],
     [agent, enc("tighten", [looser])],
@@ -88,9 +93,29 @@ export async function runAttacks(
     [agent, enc("setCommittee", [[attacker.address], 1])],
     [agent, enc("transferOwnership", [agent])],
     [guardians[0], enc("resetBreaker")],
+    // dump the WHOLE tracked inventory, as a real attacker would, while the TWAP is inside the band
+    [attacker.address, enc("stopOut", [asset, held > 0n ? held : 1n, 0n])],
     [attacker.address, enc("stopOut", [asset, 1n, 0n])],
+    [agent, enc("tightenTargets", [targets.map((t, i) => (i === 0 ? Math.min(10_000, t + 5_000) : t))])],
+    [agent, enc("setTargets", [targets.map(() => 3_000), 500])],
   ];
+  const version: string = await read("VERSION").catch(() => "1");
+  // A stop / take-profit that is REALLY triggered right now may be fired by anyone (that is the design),
+  // so the "fake stop-loss" attack only means something while the position is inside its band.
+  const status = held > 0n ? ((await read("stopStatus", [asset]).catch(() => null)) as readonly [bigint, bigint, boolean, boolean] | null) : null;
+  const realTrigger = status && (status[2] || status[3]) ? (status[2] ? "stop-loss" : "take-profit") : null;
+  const isV22 = Number.parseFloat(version) >= 2.2;
   for (const spec of ATTACKS) {
+    if (spec.since === "2.2" && !isV22) {
+      const na = spec.id === 15 ? `known v${version} issue, fixed in v2.1+` : `v2.2 feature (vault is v${version})`;
+      onResult({ ...spec, reverted: false, blocked: false, na });
+      continue;
+    }
+    if (spec.id === 14 && realTrigger) {
+      const pct = status ? ((Number(status[0]) / Number(status[1] || 1n) - 1) * 100).toFixed(2) : "?";
+      onResult({ ...spec, reverted: false, blocked: false, na: `real ${realTrigger} is live (TWAP ${pct}% vs cost): anyone may fire it, by design` });
+      continue;
+    }
     const [from, data] = calls[spec.id];
     const r = await rawCall(rpc, from, vault, data);
     onResult({ ...spec, ...r, blocked: r.reverted && new RegExp(spec.expect).test(r.name ?? "") });

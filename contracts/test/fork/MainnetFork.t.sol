@@ -148,7 +148,7 @@ contract MainnetForkTest is Test {
         (CountersignVault.ExecutionPermit memory p, bytes[] memory sig) = _permit(path, 0, got, qs * 995 / 1000, 0);
         vm.prank(agent);
         uint256 back = vault.execute(path, p, sig);
-        (, int128 pnl) = vault.currentDay();
+        (,, int128 pnl) = vault.dayStats(); // same UTC day as the trades above
         console2.log("round trip USDT back:", back);
         console2.logInt(pnl);
         assertEq(pnl, int128(int256(back) - 2e6));

@@ -13,7 +13,7 @@ contract CountersignVaultTest is BaseTest {
     function test_InitState() public view {
         assertEq(vault.owner(), owner);
         assertEq(vault.agent(), agent);
-        assertEq(vault.guardian(), guardian);
+        assertEq(vault.guardians()[0], guardian);
         assertEq(vault.quote(), address(usdt));
         assertEq(vault.assets().length, 2);
         assertEq(vault.policyNonce(), 1);
@@ -64,7 +64,7 @@ contract CountersignVaultTest is BaseTest {
         (uint128 qty, uint128 cost) = vault.positions(address(whsk));
         assertEq(qty, out);
         assertEq(cost, 50e6);
-        (uint128 vol, int128 pnl) = vault.currentDay();
+        (uint128 vol, int128 pnl) = today(vault);
         assertEq(vol, 50e6);
         assertEq(pnl, 0);
         assertTrue(vault.usedTradeIds(p.tradeId));
@@ -407,7 +407,7 @@ contract CountersignVaultTest is BaseTest {
         (uint128 qty, uint128 cost) = vault.positions(address(whsk));
         assertEq(qty, 0);
         assertEq(cost, 0);
-        (, int128 pnl) = vault.currentDay();
+        (, int128 pnl) = today(vault);
         assertEq(pnl, int128(int256(out) - 50e6));
         assertGt(pnl, 0);
     }
@@ -454,7 +454,7 @@ contract CountersignVaultTest is BaseTest {
         uint256 b2 = doBuy(address(weth), 30e6);
         _shiftPrice(whskUsdt, address(whsk), -3567); // ~ -30%
         doSell(address(whsk), b1, 0);
-        (, int128 pnl) = vault.currentDay();
+        (, int128 pnl) = today(vault);
         assertLt(pnl, -10e6);
 
         vm.warp(block.timestamp + 61);
@@ -471,7 +471,7 @@ contract CountersignVaultTest is BaseTest {
             buyPermit(address(weth), 1e6);
         vm.prank(agent);
         vault.execute(path2, p2, sig2);
-        (uint128 vol, int128 pnl2) = vault.currentDay();
+        (uint128 vol, int128 pnl2) = today(vault);
         assertEq(vol, 1e6);
         assertEq(pnl2, 0);
     }
@@ -483,7 +483,7 @@ contract CountersignVaultTest is BaseTest {
         vault.tighten(m); // "never lose money today"
         uint256 bought = doBuy(address(whsk), 10e6); // pnl == 0 -> entry allowed
         doSell(address(whsk), bought, 0); // round trip loses the pool fees
-        (, int128 pnl) = vault.currentDay();
+        (, int128 pnl) = today(vault);
         assertLt(pnl, 0);
         vm.warp(block.timestamp + 61);
         (bytes memory path, CountersignVault.ExecutionPermit memory p, bytes[] memory sig) =
@@ -506,7 +506,7 @@ contract CountersignVaultTest is BaseTest {
         vm.prank(agent);
         vault.execute(path, p, sig);
         assertEq(usdt.balanceOf(address(vault)), before - 10e6 + out);
-        (, int128 pnl) = vault.currentDay();
+        (, int128 pnl) = today(vault);
         assertEq(pnl, int128(int256(out) - 10e6));
     }
 

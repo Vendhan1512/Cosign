@@ -4,7 +4,7 @@ import { Store } from "../common/store.js";
 import { startMarketMonitor } from "../workers/market-monitor.js";
 import type { Address, PublicClient } from "viem";
 import type { NetworkConfig } from "../config.js";
-import { paperVaultState, readVaultState, usdt } from "../modules/vault/state.js";
+import { allocationJson, paperVaultState, readVaultState, usdt } from "../modules/vault/state.js";
 import { evaluatePositions } from "../modules/positions/positions.js";
 import { computeMetrics } from "../modules/strategy-health/health.js";
 import { scanRadar, type RadarReport } from "../modules/arbitrage/radar.js";
@@ -74,6 +74,7 @@ const portfolio = async () => {
       maxDrawdownBps: m.maxDrawdownBps ?? 0,
     },
     committee: { guardians: v.guardians, threshold: v.threshold },
+    allocation: allocationJson(v),
     positions: positions.map((p) => ({ ...p, qtyRaw: p.qtyRaw.toString() })),
   };
 };

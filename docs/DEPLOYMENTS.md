@@ -56,6 +56,16 @@ These are real transactions. A throwaway *test* owner `0xcD0181a00883ad99f1ddb6B
 
 Testnet pool prices are not real prices. This run proves the mechanics, not profitability.
 
+## HSK mainnet (chain 177), v2.1 security fix — deployed 1 Dec 2026 (superseded by v2.2, no vault created)
+Our own Break-It Arena found that `stopOut` on the live v2 vault judged its trigger on the *slice* being sold, so a stranger could sell a dust amount (≤1e14 wei) of a flat position and rounding made it pass as a stop or take-profit (confirmed with `eth_call` on mainnet; value at risk was dust, but a fake "stop" also sets the 1-hour re-entry lockout). v2.1 judges the trigger on the whole tracked position. The regression test `test_StopOut_DustSliceOfFlatPositionIsRefused` fails on v2 and passes on v2.1.
+
+| Contract | Address | Verification |
+|---|---|---|
+| CountersignVault v2.1 implementation | [`0x393b7b6622B01D6c02143afb31bf0BD08C0dAc62`](https://hsk.blockscout.com/address/0x393b7b6622B01D6c02143afb31bf0BD08C0dAc62) | Sourcify **exact_match** |
+| VaultFactory v2.1 | [`0x343EAeCdECfAd953aa2cCF1ffF3a2A34bd4edcA4`](https://hsk.blockscout.com/address/0x343EAeCdECfAd953aa2cCF1ffF3a2A34bd4edcA4) | Sourcify **exact_match** |
+
+Deploy txs: implementation [`0xbc671417…`](https://hsk.blockscout.com/tx/0xbc671417a1736c49a4bb854a30b50f70640cde7864c08c177b3b38379b4fb7f8) (5,005,248 gas) · factory [`0x571ece8e…`](https://hsk.blockscout.com/tx/0x571ece8ed1c279eed26751ddc67b348975d64ad9a6962a384bb7c31e2c8bdf86) (692,460 gas).
+
 ## HSK mainnet (chain 177), v2 — deployed 26 Nov 2026 ✅
 | Contract | Address | Verification |
 |---|---|---|

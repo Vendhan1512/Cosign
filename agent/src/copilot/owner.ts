@@ -35,8 +35,8 @@ export async function verifyOwner(client: PublicClient, net: NetworkConfig, vaul
 }
 
 export type ApplyResult =
-  | { status: "APPLIED"; via: "tighten"; txHash: Hex }
-  | { status: "OWNER_SIGNATURE_REQUIRED"; via: "setMandate"; tx: { to: Address; data: Hex; chainId: number } }
+  | { status: "APPLIED"; via: "tighten" | "tightenTargets" | "tighten+tightenTargets"; txHash: Hex; txHashes?: Hex[] }
+  | { status: "OWNER_SIGNATURE_REQUIRED"; via: "setMandate" | "setTargets"; tx: { to: Address; data: Hex; chainId: number } }
   | { status: "REFUSED"; reason: string };
 
 /** Apply a proposed mandate: tighter → agent tightens on-chain; looser → unsigned owner tx for the wallet. */
@@ -57,11 +57,31 @@ export async function applyMandate(
     return { status: "REFUSED", reason: "malformed mandate" };
   }
   const v = await readVaultState(client, net, vault);
-  if (JSON.stringify(mandateToJson(proposed)) === JSON.stringify(mandateToJson(v.mandate))) return { status: "REFUSED", reason: "no change" };
-  if (isTighter(v.mandate, proposed)) {
+  // v2.2 target weights travel as `targets` (bps, vault asset order)
+  const rawT = (proposedJson as Record<string, unknown>).targets;
+  const targets = Array.isArray(rawT) ? rawT.map((x) => Math.round(Number(x))) : null;
+  if (targets && (targets.length !== v.targetsBps.length || targets.some((x) => !Number.isFinite(x) || x < 0 || x > 10_000))) return { status: "REFUSED", reason: "malformed targets" };
+  const targetsChanged = !!targets && targets.some((x, i) => x !== v.targetsBps[i]);
+  const mandateChanged = JSON.stringify(mandateToJson(proposed)) !== JSON.stringify(mandateToJson(v.mandate));
+  if (!mandateChanged && !targetsChanged) return { status: "REFUSED", reason: "no change" };
+  const mandateTighter = !mandateChanged || isTighter(v.mandate, proposed);
+  const targetsLower = !targetsChanged || targets!.every((x, i) => x <= (v.targetsBps[i] ?? 0));
+  if (mandateTighter && targetsLower) {
     if (!ops) return { status: "REFUSED", reason: "agent is not running in live mode; apply as owner instead" };
-    const txHash = await ops.tighten(vault, proposed);
-    return { status: "APPLIED", via: "tighten", txHash };
+    const hashes: Hex[] = [];
+    if (mandateChanged) {
+      const h = await ops.tighten(vault, proposed);
+      await client.waitForTransactionReceipt({ hash: h, timeout: 120_000 }).catch(() => null);
+      hashes.push(h);
+    }
+    if (targetsChanged) hashes.push(await ops.tightenTargets(vault, targets!));
+    return { status: "APPLIED", via: mandateChanged && targetsChanged ? "tighten+tightenTargets" : mandateChanged ? "tighten" : "tightenTargets", txHash: hashes.at(-1)!, txHashes: hashes };
+  }
+  if (mandateChanged && targetsChanged) return { status: "REFUSED", reason: "this both loosens limits and changes targets: change one at a time so the owner signs exactly one thing" };
+  if (targetsChanged) {
+    if (v.driftBps === 0) return { status: "REFUSED", reason: "no target weights on this vault yet: set them once in the Owner Console" };
+    const data = encodeFunctionData({ abi: countersignVaultAbi, functionName: "setTargets", args: [targets as never, v.driftBps] });
+    return { status: "OWNER_SIGNATURE_REQUIRED", via: "setTargets", tx: { to: vault, data, chainId: net.chainId } };
   }
   const data = encodeFunctionData({ abi: countersignVaultAbi, functionName: "setMandate", args: [proposed as never] });
   return { status: "OWNER_SIGNATURE_REQUIRED", via: "setMandate", tx: { to: vault, data, chainId: net.chainId } };

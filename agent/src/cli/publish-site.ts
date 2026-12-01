@@ -8,7 +8,17 @@ import { Store } from "../common/store.js";
 import { takeSnapshot } from "../modules/market-data/snapshot.js";
 import { evaluateMarket } from "../modules/data-reliability/engine.js";
 import { scanRadar } from "../modules/arbitrage/radar.js";
-import { paperVaultState, readVaultState, usdt } from "../modules/vault/state.js";
+import { allocationJson, paperVaultState, readVaultState, usdt } from "../modules/vault/state.js";
+import { readFileSync } from "node:fs";
+
+/** The implementation the factory clones, from contracts/deployments/177.json (written by the deploy script). */
+const deployedImplementation = () => {
+  try {
+    return JSON.parse(readFileSync("../contracts/deployments/177.json", "utf8")).implementation as string;
+  } catch {
+    return null;
+  }
+};
 import { evaluatePositions } from "../modules/positions/positions.js";
 import { computeMetrics } from "../modules/strategy-health/health.js";
 
@@ -55,6 +65,7 @@ json("portfolio", {
     stopLossBps: m.stopLossBps ?? 0, takeProfitBps: m.takeProfitBps ?? 0, maxDrawdownBps: m.maxDrawdownBps ?? 0,
   },
   committee: { guardians: v.guardians, threshold: v.threshold },
+  allocation: allocationJson(v),
   positions: positions.map((p) => ({ ...p, qtyRaw: p.qtyRaw.toString() })),
 });
 
@@ -67,7 +78,7 @@ json("config", {
   guardian: process.env.GUARDIAN ?? null,
   riskOfficer: process.env.RISK_OFFICER ?? null,
   owner: process.env.OWNER ?? null,
-  contracts: { vaultImplementation: process.env.VAULT_IMPLEMENTATION ?? "0x0728B021D518a916edC1dc7689d6fBD23d601098", vaultFactory: MAINNET.vaultFactory, router: MAINNET.router },
+  contracts: { vaultImplementation: process.env.VAULT_IMPLEMENTATION ?? deployedImplementation(), vaultFactory: MAINNET.vaultFactory, router: MAINNET.router },
   mode: process.env.AGENT_MODE ?? "shadow",
   copilot: "snapshot",
   publishedAt: Date.now(),

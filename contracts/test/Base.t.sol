@@ -95,6 +95,13 @@ abstract contract BaseTest is Test {
         });
     }
 
+    /// @dev today's (volume, pnl) from the public dayStats getter (v2.2 dropped the currentDay() view)
+    function today(CountersignVault v) internal view returns (uint128 volume, int128 pnl) {
+        (uint64 d, uint128 vol, int128 p) = v.dayStats();
+        if (d != uint64(block.timestamp / 1 days)) return (0, 0);
+        return (vol, p);
+    }
+
     function committee1() internal view returns (address[] memory g) {
         g = new address[](1);
         g[0] = guardian;
