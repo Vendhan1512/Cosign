@@ -31,13 +31,13 @@ export function Evidence({ config, health }: { config?: Config | null; health?: 
   const c = config?.contracts;
   const contracts = [
     ["Your vault (2-of-2)", config?.vault],
-    ["CountersignVault v2 implementation", c?.vaultImplementation],
-    ["VaultFactory v2", c?.vaultFactory],
+    ["CountersignVault v2.2 implementation", c?.vaultImplementation],
+    ["VaultFactory v2.2", c?.vaultFactory],
     ["HSKSwap SwapRouter02", c?.router],
   ] as const;
   const stats = [
-    { n: 214, l: "tests passing", s: "101 contract · 113 agent" },
-    { n: 15, l: "attacks blocked", s: "live, on mainnet" },
+    { n: 247, l: "tests passing", s: "114 contract · 133 agent" },
+    { n: 18, l: "attacks blocked", s: "live eth_calls · v2.2 vault" },
     { n: 1, l: "countersigned mainnet trade", s: "verify trade → 14/14" },
     { n: 475, l: "decisions anchored", s: "one Merkle root" },
     { n: -91, l: "% losses vs rules alone", s: "30-day backtest", suffix: "%" },

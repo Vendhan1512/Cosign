@@ -1,0 +1,59 @@
+{
+ "total": 119.0,
+ "sections": [
+  {
+   "id": 1,
+   "start": 1.2,
+   "end": 5.448,
+   "name": "Hook"
+  },
+  {
+   "id": 2,
+   "start": 6.048,
+   "end": 17.688,
+   "name": "Problem"
+  },
+  {
+   "id": 3,
+   "start": 18.488,
+   "end": 40.496,
+   "name": "Two keys"
+  },
+  {
+   "id": 4,
+   "start": 41.296,
+   "end": 58.408,
+   "name": "Autopilot"
+  },
+  {
+   "id": 5,
+   "start": 59.108,
+   "end": 69.404,
+   "name": "Chat to behavior"
+  },
+  {
+   "id": 6,
+   "start": 70.204,
+   "end": 86.692,
+   "name": "Break it"
+  },
+  {
+   "id": 7,
+   "start": 87.392,
+   "end": 96.92,
+   "name": "Stop-loss"
+  },
+  {
+   "id": 8,
+   "start": 97.72,
+   "end": 109.936,
+   "name": "Proof"
+  },
+  {
+   "id": 9,
+   "start": 110.736,
+   "end": 115.8,
+   "name": "End"
+  }
+ ]
+}

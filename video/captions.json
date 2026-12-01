@@ -1,0 +1,157 @@
+[
+{
+"a": 1.3,
+"b": 2.743,
+"text": "This is Cosign."
+},
+{
+"a": 2.693,
+"b": 5.425,
+"text": "It's the AI trader that can't trade alone."
+},
+{
+"a": 6.148,
+"b": 9.176,
+"text": "Most AI trading agents run on one hot key."
+},
+{
+"a": 9.126,
+"b": 13.185,
+"text": "If the model is tricked, or the key is stolen, the money moves."
+},
+{
+"a": 13.185,
+"b": 17.67,
+"text": "And if the bot is offline during a crash, the stop-loss never fires."
+},
+{
+"a": 18.588,
+"b": 24.167,
+"text": "Banks solved this long ago with the two-person rule: the trader proposes, and risk cosigns."
+},
+{
+"a": 24.117,
+"b": 26.282,
+"text": "Cosign puts that rule on-chain."
+},
+{
+"a": 26.282,
+"b": 27.739,
+"text": "Claude proposes."
+},
+{
+"a": 27.739,
+"b": 31.128,
+"text": "An Execution Guardian prices the trade and signs."
+},
+{
+"a": 31.128,
+"b": 36.308,
+"text": "An independent Risk Officer re-checks it with its own data, then co-signs or vetoes."
+},
+{
+"a": 36.308,
+"b": 40.47,
+"text": "The vault on HSK Chain executes only with both signatures."
+},
+{
+"a": 41.396,
+"b": 43.496,
+"text": "And it is built to trade on its own."
+},
+{
+"a": 43.446,
+"b": 48.91,
+"text": "In version two point two, now live on HSK mainnet, you sign target weights once."
+},
+{
+"a": 48.91,
+"b": 55.585,
+"text": "The agent rebalances toward them by itself, and the vault refuses any trade that moves away from what you signed."
+},
+{
+"a": 55.585,
+"b": 58.394,
+"text": "Every rebalance still needs both signatures."
+},
+{
+"a": 59.208,
+"b": 63.293,
+"text": "Tell it, in plain words: max ten percent in HSK."
+},
+{
+"a": 63.243,
+"b": 69.389,
+"text": "The agent can lower a target on-chain, never raise it, and its next rebalance sells down to fit."
+},
+{
+"a": 70.304,
+"b": 71.669,
+"text": "Don't trust us."
+},
+{
+"a": 71.619,
+"b": 72.599,
+"text": "Attack it."
+},
+{
+"a": 72.599,
+"b": 77.341,
+"text": "Eighteen real attacks run from any browser, with no wallet and no gas."
+},
+{
+"a": 77.341,
+"b": 80.06,
+"text": "Every one is blocked by the contract itself."
+},
+{
+"a": 80.06,
+"b": 83.952,
+"text": "One of them is a bug our own arena found in our live contract."
+},
+{
+"a": 83.952,
+"b": 86.671,
+"text": "We fixed it, and shipped a test that proves it."
+},
+{
+"a": 87.492,
+"b": 89.515,
+"text": "The stop-loss needs nobody."
+},
+{
+"a": 89.465,
+"b": 93.82,
+"text": "It reads a thirty-minute TWAP, so a one-block whale dump can't trigger it."
+},
+{
+"a": 93.82,
+"b": 96.913,
+"text": "If a real crash holds, anyone can fire it."
+},
+{
+"a": 97.82,
+"b": 106.801,
+"text": "On HSK mainnet: verified contracts, a two-of-two countersigned trade, rules set from chat, and every decision anchored on-chain."
+},
+{
+"a": 106.751,
+"b": 109.922,
+"text": "Fourteen of fourteen verification checks pass."
+},
+{
+"a": 110.836,
+"b": 113.168,
+"text": "We claim safety, not profit."
+},
+{
+"a": 113.118,
+"b": 114.149,
+"text": "Cosign."
+},
+{
+"a": 114.149,
+"b": 115.785,
+"text": "Two keys on every trade."
+}
+]

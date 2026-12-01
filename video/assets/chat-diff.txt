@@ -1,0 +1,4 @@
+> max 10% in HSK
+parsed: {"WHSK":10}
+Target weight WHSK: 15.0% -> 10.0% (tighter)
+stricter only: the agent applies it with tightenTargets(); its next rebalance follows it
